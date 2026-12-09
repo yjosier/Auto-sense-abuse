@@ -152,12 +152,25 @@ def find_isis_key(packet: Packet, dict_param):
 
     # Step 4 : For each dict entry, evaluate hash d_hash, against captured hash t_hash
     computed_packet = bytes(packet[ISIS_CommonHdr])
-    with open(dict_param, 'rb') as my_dict:
-        for key in my_dict:
-            d_hash = get_hash(key.rstrip(b"\n"), computed_packet)
-            if t_hash == d_hash:
-                f_key = key;
-                break;
+
+    # Gather every dictionary file from the provided folder.
+    dict_files = sorted(
+        entry.path
+        for entry in os.scandir(dict_param)
+        if entry.is_file()
+    )
+    if not dict_files:
+        raise ValueError(f"No dictionnary found in folder: {dict_param}")
+
+    for dict_file in dict_files:
+        with open(dict_file, 'rb') as my_dict:
+            for key in my_dict:
+                d_hash = get_hash(key.rstrip(b"\n"), computed_packet)
+                if t_hash == d_hash:
+                    f_key = key;
+                    break;
+        if f_key is not None:
+            break
     return f_key
 
 # Listen to network interface, capture LLDP and ISIS packets only, find the ISIS key
@@ -171,7 +184,7 @@ def main():
     state = {}
 
     if len(sys.argv) != 3:
-        print("Script usage : script.py <network interface> <dictionnary>")
+        print("Script usage : script.py <network interface> <dictionnaries folder>")
         return 1
     iface = sys.argv[1]
     dict_param = sys.argv[2]
