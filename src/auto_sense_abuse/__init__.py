@@ -135,10 +135,6 @@ def send_lldp(packet: Packet, iface, stop_event=None, log=print, count=10):
     new_mac = derive_mac(src_mac)
     # Derive target IP address' 4th byte.
     new_ip = derive_ip(src_ip)
-    # Derive target Fabric Attach payload with new MAC address
-    new_fa = src_fa.data[:-10] + mac2str(new_mac) + bytearray(b'\x00\x00\x00\xc8')
-    # Derive target Auto-sense payload with new systemid.
-    new_autosense = derive_autosense(src_autosense.data)
 
     # print(new_mac)
     # print(mac2str(new_mac))
@@ -150,11 +146,16 @@ def send_lldp(packet: Packet, iface, stop_event=None, log=print, count=10):
     pkt_to_send[LLDPDUChassisID].id = new_mac
     pkt_to_send[LLDPDUManagementAddress].management_address = new_ip
 
-    # FA and auto-sense are both OrganisationSpecific fields by scapy. The only for now to differentiate them is the org_code used.
-    REPLACEMENTS = {
-        1037:     new_fa,
-        14189670: new_autosense,
-    }
+    # FA and auto-sense are both OrganisationSpecific fields by scapy. The only way for now to differentiate them is the org_code used.
+    # Pure static IS-IS configs carry no FA / auto-sense payload: derive only
+    # the ones actually present so a missing payload is skipped, not fatal.
+    REPLACEMENTS = {}
+    if src_fa is not None:
+        # Derive target Fabric Attach payload with new MAC address
+        REPLACEMENTS[1037] = src_fa.data[:-10] + mac2str(new_mac) + bytearray(b'\x00\x00\x00\xc8')
+    if src_autosense is not None:
+        # Derive target Auto-sense payload with new systemid.
+        REPLACEMENTS[14189670] = derive_autosense(src_autosense.data)
     for layer in pkt_to_send.iterpayloads():
         if isinstance(layer, LLDPDUGenericOrganisationSpecific) and layer.org_code in REPLACEMENTS:
             layer.data = REPLACEMENTS[layer.org_code]
