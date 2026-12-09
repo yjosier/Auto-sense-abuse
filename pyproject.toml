@@ -1,7 +1,7 @@
 [project]
 name = "auto-sense-abuse"
-version = "0.1.0"
-description = "Impersonate a switch over LLDP to trigger an IS-IS Hello and brute-force its HMAC-SHA256 authentication key."
+version = "1.0.0"
+description = "Impersonate a switch over LLDP to trigger an IS-IS Hello and recover its authentication key (cleartext, HMAC-MD5 or HMAC-SHA256)."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["scapy"]

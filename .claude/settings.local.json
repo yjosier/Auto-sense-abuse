@@ -14,7 +14,11 @@
       "Bash(tshark -r Wireshark_captures/auto-sense-no-auth.pcapng -T fields -e frame.number -e eth.src -e eth.dst -e eth.type -e llc.dsap -e _ws.col.Protocol -e _ws.col.Info)",
       "Bash(tshark -r Wireshark_captures/auto-sense-no-auth.pcapng -Y \"frame.number==2\" -V)",
       "Bash(tshark -r Wireshark_captures/auto-sense-no-auth.pcapng -Y \"llc.dsap==0xaa\" -T fields -e eth.dst)",
-      "Bash(tshark -r Wireshark_captures/auto-sense-no-auth.pcapng -Y \"osi || isis\")"
+      "Bash(tshark -r Wireshark_captures/auto-sense-no-auth.pcapng -Y \"osi || isis\")",
+      "Bash(.venv/bin/python -c \"import auto_sense_abuse as a; print\\('import OK, version', a.__version__\\)\")",
+      "Bash(.venv/bin/python -m py_compile src/auto_sense_abuse/__init__.py)",
+      "Bash(.venv/bin/python -m pytest -q)",
+      "Bash(.venv/bin/python -m pip install -e \".[dev]\" -q)"
     ]
   }
 }

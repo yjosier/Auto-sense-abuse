@@ -1,27 +1,25 @@
-__version__ = "0.1.0"
+__version__ = "1.0.0"
 
+import hmac
 import os
+import random
 import shlex
+import socket
 import subprocess
 import sys
-import random
-import socket
-import hmac
 import threading
+import time
+from hashlib import md5, sha256
+
 from scapy.all import *
 from scapy.contrib.lldp import *
 from scapy.contrib.isis import *
-from hashlib import sha256
-from hashlib import md5
 
-BLOCK_SIZE = 64 #B, in bytes, 64 for sha-256
-HASH_LEN = 32 #L, in bytes, 32 for sha-256. L is the length of the hash, measured in octets rather than bits.
-MD5_HASH_LEN = 16 #L, in bytes, 16 for HMAC-MD5 (RFC 5304).
-OPAD = b"\x5c" * BLOCK_SIZE
-IPAD = b"\x36" * BLOCK_SIZE
+HASH_LEN = 32      # L, in octets: SHA-256 digest length (RFC 5310 HMAC-SHA256)
+MD5_HASH_LEN = 16  # L, in octets: MD5 digest length (RFC 5304 HMAC-MD5)
 # APAD only applies to the RFC 5310 HMAC-SHA family. RFC 5304 HMAC-MD5 zeroes
 # the Authentication Value field instead (see find_isis_key).
-APAD = bytes.fromhex("878FE1F3") * (HASH_LEN // 4)  # to be repeated HASH_LEN/4 times = 8 times
+APAD = bytes.fromhex("878FE1F3") * (HASH_LEN // 4)  # repeated HASH_LEN/4 = 8 times
 
 # If auth.length = 17 then it's md5 ()
 # If auth.length = 35 then it's sha-256 ()
@@ -81,23 +79,21 @@ def prepare_interface(iface: str) -> None:
 
 
 # Derive the 5th byte of the target MAC address. Keep the MAC vendor and the last byte to 00.
-def derive_mac(input: str) -> str:
-    parts = input.split(":")
+def derive_mac(mac: str) -> str:
+    parts = mac.split(":")
     parts[4] = f"{random.randint(0, 255):02x}"
-    new_mac = ":".join(parts)
-    return new_mac
+    return ":".join(parts)
 
 # Derive the last byte of the target IP address.
-def derive_ip(input: bytes) -> bytes:
+def derive_ip(ip: bytes) -> bytes:
     # TODO : Ensure the random value is not the input value (low chance but...)
-    parts = list(input)
+    parts = list(ip)
     parts[3] = random.randint(1, 254)
-    new_ip = bytes(parts)
-    return new_ip
+    return bytes(parts)
 
 # Derive systemid field
-def derive_autosense(input: bytes) -> bytes:
-    return input[:3] + os.urandom(6) + input[-10:]
+def derive_autosense(payload: bytes) -> bytes:
+    return payload[:3] + os.urandom(6) + payload[-10:]
 
 # Nortel/Avaya NDP auto-discovery multicast (Segment Hello 01:00:81:00:01:00 and
 # FlatNet Hello 01:00:81:00:01:01). When auto-sense runs without authentication,
@@ -117,38 +113,12 @@ def send_lldp(packet: Packet, iface, stop_event=None, log=print, count=10):
     src_fa = packet[0].getlayer(LLDPDUGenericOrganisationSpecific, 1)
     src_autosense = packet[0].getlayer(LLDPDUGenericOrganisationSpecific, 2)
 
-    #packet[0].layers()
-    #print("###############################")
-    #packet.show()
-    #print(lastlayer(packet[0]))
-    #print(packet[0].lastlayer)
-    #print(type(src_mac))
-    #print(mac2str(src_mac))
-    #print(src_mac)
-    #print(socket.inet_ntoa(src_ip))
-    #print(list(src_org))
-    #print("FA show")
-    #print(type(src_fa))
-    #src_fa.show()
-    #print(src_fa.data[:-10])
-    #print("Autosense show")
-    #src_autosense.show()
-    #print("###############################")
-
-    #packet[0].getlayer(LLDPDUManagementAddress).show()
-    #print(packet[0].getlayer(LLDPDUChassisID).id)
-    
     # Derive target MAC address' 5th byte. Keep MAC vendor intact
     new_mac = derive_mac(src_mac)
     # Derive target IP address' 4th byte.
     new_ip = derive_ip(src_ip)
 
-    # print(new_mac)
-    # print(mac2str(new_mac))
-    # print(src_fa.data)
-    # print(new_fa)
-    #print(socket.inet_ntoa(new_ip))
-    pkt_to_send=packet[0]
+    pkt_to_send = packet[0]
     pkt_to_send[Ether].src = new_mac[:-2] + "08" # Force non-base MAC address in the ether field only
     pkt_to_send[LLDPDUChassisID].id = new_mac
     pkt_to_send[LLDPDUManagementAddress].management_address = new_ip
@@ -166,10 +136,6 @@ def send_lldp(packet: Packet, iface, stop_event=None, log=print, count=10):
     for layer in pkt_to_send.iterpayloads():
         if isinstance(layer, LLDPDUGenericOrganisationSpecific) and layer.org_code in REPLACEMENTS:
             layer.data = REPLACEMENTS[layer.org_code]
-    # if pkt_to_send[LLDPDUGenericOrganisationSpecific:1].org_code == 1037 :
-    #     pkt_to_send[LLDPDUGenericOrganisationSpecific:1].data = new_fa
-    # if pkt_to_send[LLDPDUGenericOrganisationSpecific:2].org_code == 14189670 :
-    #     pkt_to_send[LLDPDUGenericOrganisationSpecific:2].data = new_autosense
 
     #pkt_to_send.show()
     # TODO : Check packet conformity before sending ?
@@ -240,8 +206,6 @@ def find_isis_key(packet: Packet, dict_param):
     # Step 3 : Blank the Authentication Value field in place. Its length is
     # unchanged, so the overall PDU size (and any Hello padding) is preserved.
     auth_tlv.password = auth_value
-    #print("###########################################################################")
-    #print(raw(packet[0]).hex())
 
     # Step 4 : For each dict entry, evaluate hash d_hash, against captured hash t_hash
     computed_packet = bytes(packet[ISIS_CommonHdr])
@@ -260,8 +224,8 @@ def find_isis_key(packet: Packet, dict_param):
             for key in my_dict:
                 d_hash = get_hash(key.rstrip(b"\n"), computed_packet, hashmod, hash_len)
                 if t_hash == d_hash:
-                    f_key = key;
-                    break;
+                    f_key = key
+                    break
         if f_key is not None:
             break
     return scheme, f_key
@@ -290,8 +254,6 @@ def main():
     prepare_interface(iface)
 
     i_mac = get_if_hwaddr(iface)
-
-
 
     # Step messages and the live in-place counters share stdout, so serialise
     # them. log() clears the current in-place line, then prints on its own line.
