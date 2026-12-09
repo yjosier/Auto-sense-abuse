@@ -203,9 +203,8 @@ def find_isis_key(packet: Packet, dict_param):
         # RFC 5304 : the Authentication Value field is zeroed before computing.
         auth_value = b"\x00" * MD5_HASH_LEN
     else:
-        raise ValueError(
-            f"Unsupported IS-IS authentication value length: {len(t_password)} "
-            "octets (expected 34 for HMAC-SHA256 or 16 for HMAC-MD5)")
+        # Not cleartext, not HMAC-MD5, not HMAC-SHA256: nothing we can do.
+        return "unknown", None
 
     # Step 2 : the HMAC is computed over the whole PDU; scapy must roundtrip it.
     assert bytes(packet[ISIS_CommonHdr]) == packet[ISIS_CommonHdr].original
@@ -292,13 +291,15 @@ def main():
         return
 
     scheme, f_key = find_isis_key(state["isis"], dict_param)
-    if f_key:
+    if scheme == "unknown":
+        print("Unknown authentication mechanism (neither MD5, nor SHA-256, nor plaintext)")
+    elif f_key:
         if scheme == "cleartext":
             print("Cleartext key (no hashing): ", f_key.decode())
         else:
             print(f"Recovered {scheme} key: ", f_key.decode())
     else:
-        print(f"No {scheme} key found, try another dictionnary.")
+        print(f"Key not found, try another dictionnary. Authentication used is {scheme}")
 
     print("--- %s seconds ---" % (time.time() - start_time))
 
