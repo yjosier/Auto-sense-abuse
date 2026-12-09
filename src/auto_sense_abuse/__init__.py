@@ -194,8 +194,13 @@ def get_hash(key: bytes, isis_text: bytes, hashmod=sha256, hash_len: int = HASH_
 def find_isis_key(packet: Packet, dict_param):
     #print(packet[0].original.hex())
     auth_tlv = packet[0].getlayer(ISIS_AuthenticationTlv)
-    t_password = auth_tlv.password  # authentication value (everything after authtype byte)
     f_key = None
+
+    # Step -1 : No Authentication TLV at all -> the Hello is unauthenticated.
+    if auth_tlv is None:
+        return "none", None
+
+    t_password = auth_tlv.password  # authentication value (everything after authtype byte)
 
     # Step 0 : Cleartext authentication (authtype 1). No hashing is used, so the
     # Authentication Value field carries the key in the clear: return it as-is.
@@ -373,7 +378,9 @@ def main():
         stop_retrieval.set()
         retrieval_thread.join()
 
-    if scheme == "unknown":
+    if scheme == "none":
+        print("No authentication is used on this IS-IS adjacency (no key to recover).")
+    elif scheme == "unknown":
         print("Unknown authentication mechanism (neither MD5, nor SHA-256, nor plaintext)")
     elif f_key:
         if scheme == "cleartext":
