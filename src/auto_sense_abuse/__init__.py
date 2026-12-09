@@ -7,6 +7,7 @@ import sys
 import random
 import socket
 import hmac
+import threading
 from scapy.all import *
 from scapy.contrib.lldp import *
 from scapy.contrib.isis import *
@@ -276,6 +277,23 @@ def main():
         elif pkt.haslayer(ISIS_CommonHdr):
             state["isis"] = pkt
 
+    LISTEN_TIMEOUT = 30  # seconds; Maximum LLDP timer
+
+    # Live countdown so the user sees the script is waiting for LLDP/ISIS.
+    # Runs in a background thread and is stopped as soon as sniff() returns.
+    stop_countdown = threading.Event()
+    def countdown():
+        for remaining in range(LISTEN_TIMEOUT, 0, -1):
+            if stop_countdown.is_set():
+                break
+            print(f"\rListening for LLDP/ISIS Hello... {remaining:2d}s remaining",
+                  end="", flush=True)
+            stop_countdown.wait(1)
+        print()  # end the countdown line
+
+    countdown_thread = threading.Thread(target=countdown, daemon=True)
+    countdown_thread.start()
+
     # keep only LLDP and ISIS; ignore our own frame; stop as soon as ISIS is caught.
     sniff(
         iface=iface,
@@ -283,8 +301,12 @@ def main():
             and (p.haslayer(LLDPDU) or p.haslayer(ISIS_CommonHdr)),
         prn=handle,
         stop_filter=lambda p: "isis" in state,
-        timeout=30,  # timeout if no LLDP/ISIS Hello is received within 30s (Maximum LLDP timer)
+        timeout=LISTEN_TIMEOUT,  # timeout if no LLDP/ISIS Hello is received in time
     )
+
+    # sniff() returned (ISIS caught or timeout): stop the countdown display.
+    stop_countdown.set()
+    countdown_thread.join()
 
     if "isis" not in state:
         print("No ISIS Hello captured within timeout.")
