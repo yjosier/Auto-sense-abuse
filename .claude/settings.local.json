@@ -5,7 +5,16 @@
       "Bash(git add *)",
       "Bash(git commit -q -m 'Add scapy dependency and read sample Wireshark capture *)",
       "Bash(.venv/bin/python -c \"import ast; ast.parse\\(open\\('src/auto_sense_abuse/__init__.py'\\).read\\(\\)\\); print\\('syntax OK'\\)\")",
-      "Bash(.venv/bin/python -c ' *)"
+      "Bash(.venv/bin/python -c ' *)",
+      "Bash(.venv/bin/python -)",
+      "Bash(.venv/bin/python --version)",
+      "Bash(.venv/bin/python -c \"import sys; print\\(sys.executable\\); print\\(sys.path\\)\")",
+      "Bash(.venv/bin/python -c \"import scapy; print\\(scapy.__file__\\)\")",
+      "Bash(tshark -r Wireshark_captures/auto-sense-no-auth.pcapng -q -z io,phs)",
+      "Bash(tshark -r Wireshark_captures/auto-sense-no-auth.pcapng -T fields -e frame.number -e eth.src -e eth.dst -e eth.type -e llc.dsap -e _ws.col.Protocol -e _ws.col.Info)",
+      "Bash(tshark -r Wireshark_captures/auto-sense-no-auth.pcapng -Y \"frame.number==2\" -V)",
+      "Bash(tshark -r Wireshark_captures/auto-sense-no-auth.pcapng -Y \"llc.dsap==0xaa\" -T fields -e eth.dst)",
+      "Bash(tshark -r Wireshark_captures/auto-sense-no-auth.pcapng -Y \"osi || isis\")"
     ]
   }
 }
