@@ -267,14 +267,24 @@ def main():
 
 
 
+    # Step messages and the live in-place counters share stdout, so serialise
+    # them. log() clears the current in-place line, then prints on its own line.
+    print_lock = threading.Lock()
+    def log(msg):
+        with print_lock:
+            print("\r\033[K" + msg, flush=True)  # \r + clear-to-EOL wipes the counter line
+
     def handle(pkt):
         # LLDP from the target -> impersonate a switch to trigger the ISIS Hello.
         # Keep received state in state to only trigger the send_lldp() once
         if pkt.haslayer(LLDPDU) and not state.get("lldp_sent"):
+            log("Received LLDP packet.")
             state["lldp_sent"] = True
             send_lldp(pkt, iface)
+            log("Sent LLDP packet.")
         # ISIS Hello back from the target
         elif pkt.haslayer(ISIS_CommonHdr):
+            log("Received ISIS Hello packet.")
             state["isis"] = pkt
 
     LISTEN_TIMEOUT = 30  # seconds; Maximum LLDP timer
@@ -286,10 +296,12 @@ def main():
         for remaining in range(LISTEN_TIMEOUT, 0, -1):
             if stop_countdown.is_set():
                 break
-            print(f"\rListening for LLDP/ISIS Hello... {remaining:2d}s remaining",
-                  end="", flush=True)
+            with print_lock:
+                print(f"\r\033[KListening for LLDP/ISIS Hello... {remaining:2d}s remaining",
+                      end="", flush=True)
             stop_countdown.wait(1)
-        print()  # end the countdown line
+        with print_lock:
+            print()  # end the countdown line
 
     countdown_thread = threading.Thread(target=countdown, daemon=True)
     countdown_thread.start()
@@ -312,7 +324,27 @@ def main():
         print("No ISIS Hello captured within timeout.")
         return
 
-    scheme, f_key = find_isis_key(state["isis"], dict_param)
+    # Retrieving the key can take a while (large dictionaries), so show a live
+    # elapsed-time counter in a background thread while find_isis_key() runs.
+    stop_retrieval = threading.Event()
+    def retrieval_progress():
+        start = time.time()
+        while not stop_retrieval.is_set():
+            with print_lock:
+                print(f"\r\033[KRetrieving the key... {int(time.time() - start)}s elapsed",
+                      end="", flush=True)
+            stop_retrieval.wait(1)
+        with print_lock:
+            print()  # end the elapsed-time line
+
+    retrieval_thread = threading.Thread(target=retrieval_progress, daemon=True)
+    retrieval_thread.start()
+    try:
+        scheme, f_key = find_isis_key(state["isis"], dict_param)
+    finally:
+        stop_retrieval.set()
+        retrieval_thread.join()
+
     if scheme == "unknown":
         print("Unknown authentication mechanism (neither MD5, nor SHA-256, nor plaintext)")
     elif f_key:
